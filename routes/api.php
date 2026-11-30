@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CartController;
 use App\Http\Controllers\Api\CauseController;
 use App\Http\Controllers\Api\ContactController;
+use App\Http\Controllers\Api\ImageEnhanceController;
 use App\Http\Controllers\Api\ConversationController;
 use App\Http\Controllers\Api\CustomerDashboardController;
 use App\Http\Controllers\Api\EVRiController;
@@ -46,6 +47,15 @@ Route::prefix('v1')->group(function () {
         Route::post('/update-profile', 'updateProfile')->name('api.v1.update-profile')->middleware('jwt.auth');
         Route::post('/change-password', 'changePassword')->name('api.v1.change-password')->middleware('jwt.auth');
     });
+
+    Route::post('/images/clean-background', [ImageEnhanceController::class, 'cleanBackground'])
+        ->middleware(['jwt.auth', 'can.trade', 'throttle:30,1'])
+        ->name('api.v1.images.clean-background');
+
+    Route::post('/products/{id}/try-on', [ImageEnhanceController::class, 'tryOn'])
+        ->middleware(['jwt.auth', 'throttle:6,1'])
+        ->whereNumber('id')
+        ->name('api.v1.products.try-on');
 
     Route::prefix('products')->controller(ProductController::class)->group(function () {
         Route::get('/', 'index')->name('api.v1.products.index');

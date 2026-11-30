@@ -73,6 +73,11 @@ return [
         'webhook_secret' => env('EVRI_WEBHOOK_SECRET'),
     ],
 
+    'photoroom' => [
+        'api_key' => env('PHOTOROOM_API_KEY'),
+        'url' => env('PHOTOROOM_API_URL', 'https://image-api.photoroom.com/v2/edit'),
+    ],
+
     'twilio' => [
         'sid' => env('TWILIO_ACCOUNT_SID'),
         'token' => env('TWILIO_AUTH_TOKEN'),
