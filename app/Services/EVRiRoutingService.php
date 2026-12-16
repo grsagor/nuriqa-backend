@@ -40,6 +40,10 @@ class EVRiRoutingService
             throw new RuntimeException('EVRi labels are not configured. Set EVRI_ROUTING_URL, EVRI_USERNAME and EVRI_PASSWORD.');
         }
 
+        if (app()->isProduction() && str_contains($url, '://sit.')) {
+            throw new RuntimeException('EVRi is still set to its test system, so no parcel was booked. Set EVRI_ROUTING_URL to the live address.');
+        }
+
         if (blank($addressFrom['postcode'] ?? null) || ($addressFrom['address_line_1'] ?? '') === 'Address pending') {
             throw new RuntimeException('EVRi label creation failed: the seller has not saved a full sending address.');
         }

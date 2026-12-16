@@ -204,6 +204,24 @@ class EVRiIntegrationTest extends TestCase
         $this->assertStringContainsString('HTTP 403', $response->json('message'));
     }
 
+    public function test_live_site_never_books_on_the_evri_test_system(): void
+    {
+        Http::fake();
+        config(['services.evri.routing_url' => 'https://sit.hermes-europe.co.uk/routing/service/rest/v4']);
+        $this->app['env'] = 'production';
+
+        try {
+            app(\App\Services\EVRiRoutingService::class)->bookParcel($this->createTransaction(), 'REF1', [], [], [], 'Parcel');
+            $this->fail('Expected the booking to be refused.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('test system', $e->getMessage());
+        } finally {
+            $this->app['env'] = 'testing';
+        }
+
+        Http::assertNothingSent();
+    }
+
     public function test_sync_moves_parcels_on_from_evri_events(): void
     {
         $onItsWay = $this->trackedShipment('H-ON-THE-WAY');
