@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AffiliateService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -38,6 +39,27 @@ class Transaction extends Model
         'payment_method',
         'keep_updated',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (Transaction $transaction): void {
+            if ($transaction->status === 'completed' && $transaction->completed_at === null) {
+                $transaction->completed_at = now();
+            }
+        });
+
+        static::updated(function (Transaction $transaction): void {
+            if ($transaction->wasChanged(['status', 'refund_status', 'refunded_amount'])) {
+                app(AffiliateService::class)->syncOrder($transaction);
+            }
+        });
+
+        static::deleting(function (Transaction $transaction): void {
+            $affiliates = app(AffiliateService::class);
+            AffiliateCommission::query()->where('transaction_id', $transaction->id)->get()
+                ->each(fn ($commission) => $affiliates->reverseTo($commission, $commission->amount, 'Order removed'));
+        });
+    }
 
     protected function casts(): array
     {

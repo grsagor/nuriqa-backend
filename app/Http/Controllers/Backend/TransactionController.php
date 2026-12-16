@@ -205,6 +205,33 @@ class TransactionController extends Controller
         ]);
     }
 
+    /**
+     * Delivery each seller promised to fund, keyed by seller id. The buyer was not charged for it.
+     *
+     * @return array<int, float>
+     */
+    private function sellerFundedDelivery(Transaction $transaction): array
+    {
+        // Older orders charged the buyer whatever the listing said.
+        if (! in_array($transaction->delivery_payer, ['donor', 'mixed'], true)) {
+            return [];
+        }
+
+        $funded = $transaction->sellLines
+            ->filter(fn ($line) => $line->product?->owner_id)
+            ->groupBy(fn ($line) => $line->product->owner_id)
+            ->filter(fn ($lines) => $lines->every(fn ($line) => $line->delivery_payer === 'donor'))
+            ->keys();
+
+        return $transaction->shipments()
+            ->whereIn('seller_id', $funded)
+            ->where('status', '!=', 'cancelled')
+            ->get()
+            ->groupBy('seller_id')
+            ->map(fn ($shipments) => (float) $shipments->sum('shipping_fee'))
+            ->all();
+    }
+
     public function complete($id)
     {
         $transaction = Transaction::with(['sellLines.product', 'latestPayment'])->find($id);
@@ -248,6 +275,10 @@ class TransactionController extends Controller
                     }
                     $sellerEarnings[$sellerId] += $earnings;
                 }
+            }
+
+            foreach ($this->sellerFundedDelivery($transaction) as $sellerId => $cost) {
+                $sellerEarnings[$sellerId] = ($sellerEarnings[$sellerId] ?? 0) - $cost;
             }
 
             foreach ($sellerEarnings as $sellerId => $amount) {

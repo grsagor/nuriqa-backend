@@ -11,6 +11,7 @@ use App\Models\SponsorRequest;
 use App\Models\Transaction;
 use App\Models\TransactionPayment;
 use App\Models\TransactionSellLine;
+use App\Services\AffiliateService;
 use App\Services\CheckoutShippingService;
 use App\Services\PayPalService;
 use App\Services\PlatformFeeService;
@@ -259,7 +260,7 @@ class OrderController extends Controller
                 'cause_allocation_total' => $donationTotal,
                 'tax' => $tax,
                 'delivery_fee' => $deliveryFee,
-                'delivery_payer' => 'buyer',
+                'delivery_payer' => $shippingQuote['quote']['delivery_payer'] ?? 'buyer',
                 'coupon_discount' => $couponDiscount,
                 'total' => $total,
                 'billing_first_name' => $request->billing_first_name,
@@ -374,6 +375,22 @@ class OrderController extends Controller
             }
 
             SellerNotificationService::notifyOrderCreated($transaction);
+
+            // A tracking problem must never cost us the sale.
+            try {
+                app(AffiliateService::class)->recordOrder(
+                    $transaction,
+                    $request->validated('affiliate_code'),
+                    $request->validated('affiliate_click'),
+                    $request->validated('shipping_postcode'),
+                    $request->ip(),
+                );
+            } catch (\Throwable $e) {
+                Log::error('Affiliate commission recording failed', [
+                    'transaction_id' => $transaction->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
 
             try {
                 app(\App\Services\LedgerService::class)->recordCheckout($transaction->fresh(['sellLines.product']));
@@ -497,6 +514,7 @@ class OrderController extends Controller
                 'donation_total' => $donationTotal,
                 'tax' => $tax,
                 'delivery_fee' => $deliveryFee,
+                'delivery_payer' => $shippingQuote['quote']['delivery_payer'] ?? 'buyer',
                 'coupon_discount' => $couponDiscount,
                 'total' => $total,
                 'billing_first_name' => $request->billing_first_name,
@@ -521,6 +539,7 @@ class OrderController extends Controller
                 'subtotal' => $sellerSubtotal,
                 'platform_fee_amount' => $linePlatformFee,
                 'donation_amount' => $lineDonation,
+                'delivery_payer' => $product->delivery_payer ?? 'buyer',
             ]);
 
             Product::where('id', $product->id)->decrement('stock', 1);
@@ -972,7 +991,7 @@ class OrderController extends Controller
             ->with([
                 'user',
                 'payments',
-                'shipments.seller',
+                'shipments' => fn ($q) => $q->where('seller_id', $seller->id)->with('seller'),
                 'sellLines' => function ($q) use ($seller) {
                     $q->whereHas('product', function ($sub) use ($seller) {
                         $sub->where('owner_id', $seller->id);
@@ -1035,7 +1054,8 @@ class OrderController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Order status updated successfully',
-            'data' => $transaction->fresh(['user', 'payments', 'sellLines.product', 'shipments.seller']),
+            'data' => $transaction->fresh(['user', 'payments', 'sellLines.product'])
+                ->load(['shipments' => fn ($q) => $q->where('seller_id', $seller->id)->with('seller')]),
         ]);
     }
 
@@ -1181,10 +1201,18 @@ class OrderController extends Controller
             'reason' => 'nullable|string|max:1000',
         ]);
 
-        $isAdmin = optional($user->role)->name === 'admin' || (int) $user->role_id === 1;
-        $transaction = Transaction::query()
-            ->when(! $isAdmin, fn ($q) => $q->where('user_id', $user->id))
-            ->findOrFail($id);
+        // This records money as returned (and takes back affiliate commission), so buyers cannot do it themselves.
+        if (! $user->isAdmin()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Refunds are handled by our team. Please contact support about this order.',
+            ], 403);
+        }
+
+        $transaction = Transaction::query()->findOrFail($id);
+        if ($transaction->refund_status === 'refunded') {
+            return response()->json(['success' => false, 'message' => 'This order is already refunded.'], 422);
+        }
 
         $amount = round((float) ($request->input('amount') ?? $transaction->total), 2);
         if ($amount > (float) $transaction->total) {

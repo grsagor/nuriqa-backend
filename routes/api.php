@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AffiliateController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CartController;
 use App\Http\Controllers\Api\CauseController;
@@ -46,6 +47,27 @@ Route::prefix('v1')->group(function () {
         Route::post('/my-notification-settings', 'updateNotificationSettings')->name('api.v1.my-notification-settings')->middleware('jwt.auth');
         Route::post('/update-profile', 'updateProfile')->name('api.v1.update-profile')->middleware('jwt.auth');
         Route::post('/change-password', 'changePassword')->name('api.v1.change-password')->middleware('jwt.auth');
+    });
+
+    Route::prefix('affiliates')->name('api.v1.affiliates.')->controller(AffiliateController::class)->group(function () {
+        Route::get('/programme', 'programme')->name('programme');
+        Route::post('/click', 'click')->middleware('throttle:30,1')->name('click');
+        Route::get('/codes/{code}', 'checkCode')->middleware('throttle:20,1')->name('codes.check');
+
+        Route::middleware('jwt.auth')->group(function () {
+            Route::get('/me', 'me')->name('me');
+            Route::post('/apply', 'apply')->middleware('throttle:10,1')->name('apply');
+            Route::post('/verify-email', 'verifyEmail')->middleware('throttle:10,1')->name('verify-email');
+            Route::post('/resend-code', 'resendCode')->middleware('throttle:3,1')->name('resend-code');
+            Route::put('/me', 'update')->name('update');
+            Route::get('/dashboard', 'dashboard')->name('dashboard');
+            Route::get('/commissions', 'commissions')->name('commissions');
+            Route::get('/products', 'products')->name('products');
+            Route::get('/payouts', 'payouts')->name('payouts');
+            Route::post('/payouts', 'requestPayout')->middleware('throttle:10,1')->name('payouts.request');
+            Route::post('/payouts/{id}/cancel', 'cancelPayout')->whereNumber('id')->name('payouts.cancel');
+            Route::get('/statement', 'statement')->name('statement');
+        });
     });
 
     Route::post('/images/clean-background', [ImageEnhanceController::class, 'cleanBackground'])

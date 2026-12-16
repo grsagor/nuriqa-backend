@@ -133,6 +133,11 @@ class User extends Authenticatable implements JWTSubject
         return $this->hasOne(TraderVerification::class);
     }
 
+    public function isAdmin(): bool
+    {
+        return (int) $this->role_id === 1 || $this->role?->name === 'admin';
+    }
+
     public function isTrader(): bool
     {
         return strtolower((string) $this->role?->name) === 'trader';

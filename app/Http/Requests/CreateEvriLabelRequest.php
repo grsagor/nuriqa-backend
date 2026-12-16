@@ -6,9 +6,16 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class CreateEvriLabelRequest extends FormRequest
 {
+    /**
+     * The label is booked under the first item's seller and billed to Nuriqa,
+     * so only that seller or an admin may request one.
+     */
     public function authorize(): bool
     {
-        return true;
+        $user = $this->user('api');
+        $ownerId = $this->route('transaction')?->sellLines()->with('product')->first()?->product?->owner_id;
+
+        return $user !== null && ($user->isAdmin() || (int) $ownerId === (int) $user->id);
     }
 
     /**

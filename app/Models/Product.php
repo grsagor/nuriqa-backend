@@ -65,6 +65,13 @@ class Product extends Model
         'stock',
     ];
 
+    /** Commission settings are for admins and affiliates, not the public product feed. */
+    protected $hidden = [
+        'affiliate_eligible',
+        'affiliate_rate',
+        'affiliate_founding_rate',
+    ];
+
     protected $appends = [
         'thumbnail_url',
         'platform_fee_percentage',
@@ -88,6 +95,9 @@ class Product extends Model
             'discount' => 'decimal:2',
             'donation_percentage' => 'integer',
             'stock' => 'integer',
+            'affiliate_eligible' => 'boolean',
+            'affiliate_rate' => 'float',
+            'affiliate_founding_rate' => 'float',
         ];
     }
 

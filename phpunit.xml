@@ -31,5 +31,10 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Tests must never reach Evri with real credentials. -->
+        <env name="EVRI_USERNAME" value=""/>
+        <env name="EVRI_PASSWORD" value=""/>
+        <env name="EVRI_AUTH_ID" value=""/>
+        <env name="EVRI_AUTH_SECRET" value=""/>
     </php>
 </phpunit>

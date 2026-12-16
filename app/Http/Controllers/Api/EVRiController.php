@@ -12,6 +12,7 @@ use App\Http\Requests\ValidateEvriAddressRequest;
 use App\Models\Cart;
 use App\Models\Shipment;
 use App\Models\Transaction;
+use App\Models\User;
 use App\Services\CheckoutShippingService;
 use App\Services\EVRiService;
 use Illuminate\Http\JsonResponse;
@@ -103,6 +104,10 @@ class EVRiController extends Controller
 
     public function getTrackingInfo(Shipment $shipment): JsonResponse
     {
+        $user = JWTAuth::parseToken()->authenticate();
+        $isBuyer = (int) $shipment->transaction->user_id === (int) $user->id;
+        abort_unless($isBuyer || $this->canManage($user, $shipment), 403, 'Unauthorized');
+
         try {
             $trackingData = $this->evriService->getTrackingInfo((string) $shipment->tracking_number);
 
@@ -118,21 +123,15 @@ class EVRiController extends Controller
     public function updateShipment(UpdateShipmentRequest $request, Shipment $shipment): JsonResponse
     {
         $user = JWTAuth::parseToken()->authenticate();
-        $shipment->load('transaction.sellLines.product');
-
-        $isBuyer = (int) $shipment->transaction->user_id === (int) $user->id;
-        $isSeller = $shipment->seller_id
-            ? (int) $shipment->seller_id === (int) $user->id
-            : $shipment->transaction->sellLines->contains(
-                fn ($line) => (int) ($line->product->owner_id ?? 0) === (int) $user->id
-            );
-
-        if (! $isBuyer && ! $isSeller) {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
+        abort_unless($this->canManage($user, $shipment), 403, 'Unauthorized');
 
         $data = $request->validated();
         unset($data['status']);
+
+        // Sellers may not rewrite what a parcel costs or where its label lives.
+        if (! $user->isAdmin()) {
+            unset($data['shipping_fee'], $data['label_url']);
+        }
 
         if ($data !== []) {
             $shipment->fill($data);
@@ -159,6 +158,8 @@ class EVRiController extends Controller
             return response()->json(['message' => 'Shipment not found'], 404);
         }
 
+        abort_unless($this->canManage(JWTAuth::parseToken()->authenticate(), $shipment), 403, 'Unauthorized');
+
         try {
             $this->evriService->updateShipmentStatus($shipment, $request->validated());
 
@@ -173,6 +174,8 @@ class EVRiController extends Controller
 
     public function cancelLabel(Shipment $shipment): JsonResponse
     {
+        abort_unless($this->canManage(JWTAuth::parseToken()->authenticate(), $shipment), 403, 'Unauthorized');
+
         try {
             $success = $this->evriService->cancelLabel($shipment);
 
@@ -187,6 +190,24 @@ class EVRiController extends Controller
         } catch (Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Admins, and the seller sending the parcel, may change a shipment.
+     */
+    private function canManage(User $user, Shipment $shipment): bool
+    {
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        if ($shipment->seller_id) {
+            return (int) $shipment->seller_id === (int) $user->id;
+        }
+
+        return $shipment->transaction->sellLines()
+            ->whereHas('product', fn ($q) => $q->where('owner_id', $user->id))
+            ->exists();
     }
 
     public function validateAddress(ValidateEvriAddressRequest $request): JsonResponse

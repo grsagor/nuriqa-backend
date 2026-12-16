@@ -102,6 +102,22 @@
                     Join Us Applications
                 </a>
 
+                <div class="sb-sidenav-menu-heading">Affiliates</div>
+                @php($pendingAffiliates = \App\Models\Affiliate::where('status', 'pending')->count())
+                @foreach ([
+                    ['index', 'fa-handshake', 'Affiliates'],
+                    ['commissions', 'fa-coins', 'Commissions'],
+                    ['payouts', 'fa-money-check', 'Affiliate payments'],
+                    ['rates', 'fa-percent', 'Commission rates'],
+                    ['reports', 'fa-chart-line', 'Affiliate reports'],
+                ] as [$page, $icon, $label])
+                    <a class="nav-link {{ request()->routeIs('admin.affiliates.'.$page) ? 'active' : '' }}" href="{{ route('admin.affiliates.'.$page) }}">
+                        <div class="sb-nav-link-icon"><i class="fas {{ $icon }}"></i></div>
+                        {{ $label }}
+                        @if($page === 'index' && $pendingAffiliates > 0)<span class="badge bg-warning text-dark ms-2">{{ $pendingAffiliates }}</span>@endif
+                    </a>
+                @endforeach
+
                 <div class="sb-sidenav-menu-heading">Communications</div>
                 <a class="nav-link {{ Request::segment(2) == 'contacts' ? 'active' : '' }}" href="{{ route('admin.contacts.index') }}">
                     <div class="sb-nav-link-icon"><i class="fas fa-envelope"></i></div>

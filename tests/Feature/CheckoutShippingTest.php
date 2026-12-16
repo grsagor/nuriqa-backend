@@ -62,9 +62,7 @@ class CheckoutShippingTest extends TestCase
         });
 
         config([
-            'services.evri.auth_token_url' => '',
-            'services.evri.auth_id' => '',
-            'services.evri.auth_secret' => '',
+            'services.evri.routing_username' => '',
             'shipping.distance_bands' => [
                 ['max_miles' => 20, 'fee' => 3.99],
                 ['max_miles' => null, 'fee' => 9.99],

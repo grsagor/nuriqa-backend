@@ -21,9 +21,19 @@ class Shipment extends Model
         'dimensions_cm',
     ];
 
+    protected static function booted(): void
+    {
+        static::saving(function (Shipment $shipment): void {
+            if ($shipment->status === 'delivered' && $shipment->delivered_at === null) {
+                $shipment->delivered_at = now();
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [
+            'delivered_at' => 'datetime',
             'address_to' => 'array',
             'address_from' => 'array',
             'dimensions_cm' => 'array',

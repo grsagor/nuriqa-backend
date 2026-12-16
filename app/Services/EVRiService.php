@@ -4,118 +4,148 @@ namespace App\Services;
 
 use App\Models\Shipment;
 use App\Models\Transaction;
-use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class EVRiService
 {
-    private const PARCEL_SUMMARIES_ACCEPT = 'application/vnd.myhermes.parcelsummaries-v1+json';
-
-    protected string $authTokenUrl;
-
-    protected string $baseUrl;
-
-    protected string $audience;
-
-    protected string $authId;
-
-    protected string $authSecret;
-
-    protected string $oauthClientId;
-
-    protected string $oauthClientSecret;
-
-    protected string $apiKey;
+    private const TOKEN_CACHE_KEY = 'evri_tracking_token';
 
     protected string $storageDisk;
 
-    public function __construct()
+    public function __construct(protected EVRiRoutingService $routing)
     {
-        $this->authTokenUrl = (string) config('services.evri.auth_token_url');
-        $this->baseUrl = rtrim((string) config('services.evri.base_url'), '/');
-        $this->audience = (string) config('services.evri.audience', $this->baseUrl);
-        $this->authId = (string) config('services.evri.auth_id');
-        $this->authSecret = (string) config('services.evri.auth_secret');
-        $this->oauthClientId = (string) config('services.evri.oauth_client_id', $this->authId);
-        $this->oauthClientSecret = (string) config('services.evri.oauth_client_secret', $this->authSecret);
-        $this->apiKey = (string) config('services.evri.api_key');
         $this->storageDisk = (string) config('services.evri.storage_disk', 'public');
     }
 
     /**
-     * @return array{access_token: string, expires_in: int, token_type?: string}
+     * Token for the Tracking API. Booking labels uses Basic authentication instead.
+     *
+     * @return array{access_token: string, expires_in: int, token_type: string}
      */
     public function authenticate(): array
     {
-        $this->assertConfigured();
+        $url = (string) config('services.evri.tracking_token_url');
+        $authId = (string) config('services.evri.auth_id');
+        $authSecret = (string) config('services.evri.auth_secret');
 
-        $tokenPayload = [
-            'grant_type' => 'client_credentials',
-            'client_id' => $this->oauthClientId !== '' ? $this->oauthClientId : $this->authId,
-            'client_secret' => $this->oauthClientSecret !== '' ? $this->oauthClientSecret : $this->authSecret,
-        ];
-
-        // oauth.prod.evricloud.co.uk (Auth0) requires audience.
-        if ($this->audience !== '') {
-            $tokenPayload['audience'] = $this->audience;
+        if ($url === '' || $authId === '' || $authSecret === '') {
+            throw new RuntimeException('EVRi tracking is not configured. Set EVRI_AUTH_ID, EVRI_AUTH_SECRET and EVRI_API_KEY.');
         }
 
-        $response = Http::asForm()
-            ->acceptJson()
-            ->timeout(30)
-            ->withBasicAuth($this->authId, $this->authSecret)
-            ->withHeaders($this->apiKeyHeaders())
-            ->post($this->authTokenUrl, $tokenPayload);
+        $response = Http::acceptJson()->timeout(30)->post($url, [
+            'grant_type' => 'client_credentials',
+            'client_id' => $authId,
+            'client_secret' => $authSecret,
+            'audience' => (string) config('services.evri.tracking_audience'),
+        ]);
 
-        if (! $response->successful()) {
+        $accessToken = $response->json('access_token');
+
+        if (! $response->successful() || ! is_string($accessToken) || $accessToken === '') {
             throw new RuntimeException('EVRi authentication failed: '.$response->body());
         }
 
-        $data = $response->json() ?? [];
-        $accessToken = $data['access_token'] ?? null;
-
-        if (! is_string($accessToken) || $accessToken === '') {
-            throw new RuntimeException('EVRi authentication failed: access_token missing from response.');
-        }
-
-        $expiresIn = max(120, (int) ($data['expires_in'] ?? 3600));
-
-        cache()->put('evri_access_token', $accessToken, $expiresIn - 60);
-
-        $this->verifyApiAccess($accessToken);
-
-        Log::info('EVRi authentication successful', [
-            'expires_in' => $expiresIn,
-            'audience' => $this->audience,
-        ]);
+        $expiresIn = max(120, (int) ($response->json('expires_in') ?? 3600));
+        cache()->put(self::TOKEN_CACHE_KEY, $accessToken, $expiresIn - 60);
 
         return [
             'access_token' => $accessToken,
             'expires_in' => $expiresIn,
-            'token_type' => $data['token_type'] ?? 'Bearer',
+            'token_type' => (string) ($response->json('token_type') ?? 'Bearer'),
         ];
     }
 
     public function getAccessToken(): string
     {
-        $token = cache()->get('evri_access_token');
+        return cache()->get(self::TOKEN_CACHE_KEY) ?? $this->authenticate()['access_token'];
+    }
 
-        if (! $token) {
-            $authData = $this->authenticate();
-            $token = $authData['access_token'];
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function trackingEvents(string $trackingNumber): array
+    {
+        $response = Http::withToken($this->getAccessToken())
+            ->withHeaders(['apikey' => (string) config('services.evri.api_key')])
+            ->acceptJson()
+            ->timeout(30)
+            ->get(rtrim((string) config('services.evri.tracking_url'), '/').'/events', [
+                'barcode' => $trackingNumber,
+                'descriptionType' => 'CLIENT',
+            ]);
+
+        // Evri has nothing on a parcel until it is first scanned.
+        if ($response->status() === 404) {
+            return [];
         }
 
-        return $token;
+        if ($response->status() === 401) {
+            cache()->forget(self::TOKEN_CACHE_KEY);
+        }
+
+        if (! $response->successful()) {
+            throw new RuntimeException('EVRi tracking failed: HTTP '.$response->status().' '.$response->body());
+        }
+
+        return $response->json() ?? [];
+    }
+
+    /**
+     * Read Evri's event wording. Anything unrecognised counts as on its way, never as delivered.
+     *
+     * @param  array<int, array<string, mixed>>  $events
+     */
+    public function statusFromEvents(array $events): ?string
+    {
+        if ($events === []) {
+            return null;
+        }
+
+        usort($events, fn (array $a, array $b) => strcmp((string) ($b['dateTime'] ?? ''), (string) ($a['dateTime'] ?? '')));
+        $descriptions = array_map(
+            fn (array $event) => strtolower((string) ($event['trackingPoint']['description'] ?? '')),
+            $events,
+        );
+
+        foreach ($descriptions as $description) {
+            if (preg_match('/\bdelivered\b/', $description) && ! preg_match('/\b(not|will be|to be|parcelshop|locker)\b/', $description)) {
+                return 'delivered';
+            }
+        }
+
+        return match (true) {
+            (bool) preg_match('/unable to deliver|not delivered|could not be delivered|delivery unsuccessful|return(ed)? to sender/', $descriptions[0]) => 'failed',
+            (bool) preg_match('/expecting|pre-?advice/', $descriptions[0]) => 'created',
+            default => 'in_transit',
+        };
+    }
+
+    /**
+     * Bring one shipment up to date with Evri. Returns true when its status moved.
+     */
+    public function syncTracking(Shipment $shipment): bool
+    {
+        $status = $this->statusFromEvents($this->trackingEvents((string) $shipment->tracking_number));
+        $goingBackwards = $status === 'created' && $shipment->status !== 'pending';
+
+        if ($status === null || $status === $shipment->status || $goingBackwards) {
+            return false;
+        }
+
+        $this->updateShipmentStatus($shipment, ['status' => $status]);
+
+        return true;
     }
 
     /**
      * @param  array<string, mixed>  $addressTo
      * @param  array<string, mixed>  $addressFrom
      * @param  array<string, mixed>  $packageDetails
-     * @return array{shipment: Shipment, tracking_number: string, label_url: ?string, evri_response: array<string, mixed>}
+     * @return array{shipment: Shipment, tracking_number: string, label_url: ?string}
      */
     public function createLabel(Transaction $transaction, array $addressTo, array $addressFrom, array $packageDetails): array
     {
@@ -147,7 +177,7 @@ class EVRiService
      * @param  array<string, mixed>  $addressTo
      * @param  array<string, mixed>  $addressFrom
      * @param  array<string, mixed>  $packageDetails
-     * @return array{shipment: Shipment, tracking_number: string, label_url: ?string, evri_response: array<string, mixed>}
+     * @return array{shipment: Shipment, tracking_number: string, label_url: ?string}
      */
     public function createLabelForSeller(
         Transaction $transaction,
@@ -173,7 +203,7 @@ class EVRiService
      * @param  array<string, mixed>  $addressTo
      * @param  array<string, mixed>  $addressFrom
      * @param  array<string, mixed>  $packageDetails
-     * @return array{shipment: Shipment, tracking_number: string, label_url: ?string, evri_response: array<string, mixed>}
+     * @return array{shipment: Shipment, tracking_number: string, label_url: ?string}
      */
     private function createParcelAndShipment(
         Transaction $transaction,
@@ -184,50 +214,33 @@ class EVRiService
         string $productTitle,
         ?float $shippingFee,
     ): array {
-        $token = $this->getAccessToken();
-        $clientUid = 'nuriqa-'.$transaction->id.'-'.($sellerId ?? 'x').'-'.uniqid();
-        $parcelPayload = [
-            'parcels' => [
-                $this->buildParcelPayload($clientUid, $transaction, $addressTo, $packageDetails, $productTitle),
-            ],
-        ];
+        $result = $this->routing->bookParcel(
+            $transaction,
+            'NQ-'.$transaction->id.'-'.($sellerId ?? 'x'),
+            $addressTo,
+            $addressFrom,
+            $packageDetails,
+            $productTitle,
+        );
 
-        $response = $this->authorizedJson($token)
-            ->accept(self::PARCEL_SUMMARIES_ACCEPT)
-            ->post($this->baseUrl.'/api/parcels', $parcelPayload);
+        $barcode = $result['barcode'];
+        $labelUrl = $this->storeLabel($result['label'], $barcode, $transaction->id);
 
-        if (! $response->successful()) {
-            Log::error('EVRi label creation failed', [
-                'transaction_id' => $transaction->id,
-                'seller_id' => $sellerId,
-                'response' => $response->body(),
-            ]);
-            throw new RuntimeException('EVRi label creation failed: '.$response->body());
-        }
+        // Fill the parcel checkout left waiting instead of adding a second one.
+        $shipment = Shipment::query()
+            ->where('transaction_id', $transaction->id)
+            ->where('carrier', 'evri')
+            ->where('status', 'pending')
+            ->whereNull('tracking_number')
+            ->where(fn ($query) => $query->where('seller_id', $sellerId)->orWhereNull('seller_id'))
+            ->first() ?? new Shipment(['transaction_id' => $transaction->id, 'carrier' => 'evri']);
 
-        $labelResponse = $response->json() ?? [];
-        $summary = $labelResponse['parcelSummaries'][0] ?? null;
-
-        if (! is_array($summary)) {
-            throw new RuntimeException('EVRi label creation failed: parcel summary missing from response.');
-        }
-
-        if (($summary['status'] ?? null) !== 'CREATED' || empty($summary['barcode'])) {
-            $errors = json_encode($summary['errors'] ?? $summary);
-            throw new RuntimeException('EVRi label creation failed: '.$errors);
-        }
-
-        $barcode = (string) $summary['barcode'];
-        $labelUrl = $this->downloadAndStoreLabel($token, $barcode, $transaction->id);
-
-        $shipment = Shipment::query()->create([
-            'transaction_id' => $transaction->id,
+        $shipment->fill([
             'seller_id' => $sellerId,
-            'carrier' => 'evri',
             'tracking_number' => $barcode,
             'label_url' => $labelUrl,
             'status' => 'created',
-            'shipping_fee' => $shippingFee,
+            'shipping_fee' => $shippingFee ?? $shipment->shipping_fee,
             'address_to' => $addressTo,
             'address_from' => $addressFrom,
             'weight_g' => $packageDetails['weight_g'],
@@ -236,7 +249,7 @@ class EVRiService
                 'width' => $packageDetails['width_cm'],
                 'height' => $packageDetails['height_cm'],
             ],
-        ]);
+        ])->save();
 
         Log::info('EVRi label created successfully', [
             'transaction_id' => $transaction->id,
@@ -249,12 +262,11 @@ class EVRiService
             'shipment' => $shipment,
             'tracking_number' => $barcode,
             'label_url' => $labelUrl,
-            'evri_response' => $labelResponse,
         ];
     }
 
     /**
-     * EVRi Classic has no tracking endpoint; return the public tracking URL plus local status.
+     * The public tracking page plus the status last synced or set by hand.
      *
      * @return array{tracking_number: string, status: string, tracking_url: string, carrier: string}
      */
@@ -367,76 +379,6 @@ class EVRiService
         ];
     }
 
-    private function verifyApiAccess(string $accessToken): void
-    {
-        $response = $this->authorizedJson($accessToken)
-            ->get($this->baseUrl.'/api/customers');
-
-        // Some Hermes World environments expose parcels but not /api/customers.
-        if ($response->successful()) {
-            return;
-        }
-
-        if (in_array($response->status(), [404, 405], true)) {
-            Log::warning('EVRi /api/customers not available; token accepted without customer probe', [
-                'status' => $response->status(),
-            ]);
-
-            return;
-        }
-
-        throw new RuntimeException('EVRi API access failed: '.$response->body());
-    }
-
-    /**
-     * @param  array<string, mixed>  $addressTo
-     * @param  array<string, mixed>  $packageDetails
-     * @return array<string, mixed>
-     */
-    private function buildParcelPayload(
-        string $clientUid,
-        Transaction $transaction,
-        array $addressTo,
-        array $packageDetails,
-        string $productTitle,
-    ): array {
-        $nameParts = $this->splitName((string) ($addressTo['name'] ?? ''));
-
-        return [
-            'clientUID' => $clientUid,
-            'parcelDetails' => [
-                'weightKg' => round(((int) $packageDetails['weight_g']) / 1000, 3),
-                'itemDescription' => mb_substr($productTitle, 0, 255),
-                'deliveryReference' => mb_substr('NURIQA-'.$transaction->id, 0, 20),
-                'estimatedParcelValuePounds' => round((float) $transaction->total, 2),
-                'compensationRequiredPounds' => 0,
-                'type' => $this->parcelTypeFromPackage($packageDetails),
-            ],
-            'deliveryDetails' => [
-                'deliveryAddress' => $this->mapDeliveryAddress($addressTo),
-                'firstName' => mb_substr($nameParts['first'], 0, 32),
-                'lastName' => mb_substr($nameParts['last'], 0, 32),
-                'email' => mb_substr((string) ($addressTo['email'] ?? ''), 0, 80) ?: null,
-                'telephone' => mb_substr((string) ($addressTo['phone'] ?? ''), 0, 15) ?: null,
-            ],
-        ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $address
-     * @return array{line1: string, line2: ?string, line3: ?string, line4: ?string, postcode: string}
-     */
-    private function mapDeliveryAddress(array $address): array
-    {
-        return [
-            'line1' => mb_substr((string) $address['address_line_1'], 0, 32),
-            'line2' => mb_substr((string) ($address['address_line_2'] ?? ''), 0, 32) ?: null,
-            'line3' => mb_substr((string) ($address['city'] ?? ''), 0, 32) ?: null,
-            'line4' => mb_substr((string) ($address['county'] ?? ''), 0, 32) ?: null,
-            'postcode' => (string) $address['postcode'],
-        ];
-    }
-
     /**
      * @param  array<string, mixed>  $packageDetails
      */
@@ -457,44 +399,17 @@ class EVRiService
         return 'STANDARD';
     }
 
-    /**
-     * @return array{first: string, last: string}
-     */
-    private function splitName(string $name): array
+    /** The label shows a home address, so its file name is not derived from the barcode alone. */
+    private function storeLabel(?string $label, string $barcode, int $transactionId): ?string
     {
-        $name = trim($name);
-        $parts = preg_split('/\s+/', $name, 2) ?: [];
-
-        $first = $parts[0] ?? 'Customer';
-        $last = $parts[1] ?? $first;
-
-        return [
-            'first' => $first !== '' ? $first : 'Customer',
-            'last' => $last !== '' ? $last : 'Customer',
-        ];
-    }
-
-    private function downloadAndStoreLabel(string $token, string $barcode, int $transactionId): ?string
-    {
-        $response = $this->authorizedJson($token)
-            ->accept('application/pdf')
-            ->get($this->baseUrl.'/api/labels/'.$barcode, [
-                'format' => 'DEFAULT',
-            ]);
-
-        if (! $response->successful()) {
-            Log::error('EVRi label download failed', [
-                'barcode' => $barcode,
-                'response' => $response->body(),
-            ]);
-
+        if ($label === null) {
             return null;
         }
 
-        $s3Key = "labels/transaction-{$transactionId}/{$barcode}.pdf";
-        Storage::disk($this->storageDisk)->put($s3Key, $response->body());
+        $path = "labels/transaction-{$transactionId}/{$barcode}-".Str::random(24).'.pdf';
+        Storage::disk($this->storageDisk)->put($path, $label);
 
-        return Storage::disk($this->storageDisk)->url($s3Key);
+        return Storage::disk($this->storageDisk)->url($path);
     }
 
     private function mapEVRiStatusToInternal(string $evriStatus): string
@@ -515,29 +430,6 @@ class EVRiService
         return $statusMap[$normalized] ?? 'pending';
     }
 
-    private function authorizedJson(string $token): PendingRequest
-    {
-        return Http::timeout(30)
-            ->withToken($token)
-            ->withHeaders(array_merge($this->apiKeyHeaders(), [
-                'Content-Type' => 'application/json',
-            ]));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function apiKeyHeaders(): array
-    {
-        if ($this->apiKey === '') {
-            return [];
-        }
-
-        return [
-            'apikey' => $this->apiKey,
-        ];
-    }
-
     private function isValidUkPostcode(string $postcode): bool
     {
         $compact = strtoupper(preg_replace('/\s+/', '', $postcode) ?? '');
@@ -554,16 +446,5 @@ class EVRiService
         }
 
         return substr($compact, 0, -3).' '.substr($compact, -3);
-    }
-
-    private function assertConfigured(): void
-    {
-        if ($this->authTokenUrl === '' || $this->baseUrl === '' || $this->authId === '' || $this->authSecret === '') {
-            throw new RuntimeException('EVRi is not configured. Set EVRI_AUTH_TOKEN_URL, EVRI_BASE_URL, EVRI_AUTH_ID, and EVRI_AUTH_SECRET.');
-        }
-
-        if ($this->audience === '') {
-            throw new RuntimeException('EVRi audience is not configured. Set EVRI_AUDIENCE (usually the same as EVRI_BASE_URL).');
-        }
     }
 }

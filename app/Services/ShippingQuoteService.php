@@ -17,6 +17,7 @@ class ShippingQuoteService
      * @param  Collection<int, Product>|iterable<int, Product>  $products
      * @return array{
      *     currency: string,
+     *     delivery_payer: string,
      *     total_fee: float,
      *     seller_count: int,
      *     sellers: array<int, array<string, mixed>>
@@ -56,16 +57,34 @@ class ShippingQuoteService
             $quote['product_ids'] = $sellerProducts->pluck('id')->values()->all();
             $quote['product_count'] = $sellerProducts->count();
 
+            // One parcel per seller: the lister covers it only if they fund delivery on every item in it.
+            $listerPays = $sellerProducts->every(
+                fn (Product $product) => $product->delivery_payer === Product::DELIVERY_PAYER_DONOR
+            );
+            $quote['payer'] = $listerPays ? Product::DELIVERY_PAYER_DONOR : Product::DELIVERY_PAYER_BUYER;
+            $quote['buyer_fee'] = $listerPays ? 0.0 : $quote['fee'];
+
             $sellers[] = $quote;
-            $totalFee += $quote['fee'];
+            $totalFee += $quote['buyer_fee'];
         }
 
         return [
             'currency' => (string) config('shipping.currency', 'GBP'),
+            'delivery_payer' => $this->payerFor(array_column($sellers, 'payer')),
             'total_fee' => round($totalFee, 2),
             'seller_count' => count($sellers),
             'sellers' => $sellers,
         ];
+    }
+
+    /**
+     * @param  array<int, string>  $payers
+     */
+    private function payerFor(array $payers): string
+    {
+        $unique = array_values(array_unique($payers));
+
+        return count($unique) === 1 ? $unique[0] : 'mixed';
     }
 
     /**

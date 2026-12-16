@@ -42,6 +42,8 @@ class CheckoutRequest extends FormRequest
             'cart_items.*.quantity' => 'required|integer|min:1',
             'cart_items.*.pay_unit_price' => 'nullable|numeric|min:0',
             'payment_intent_id' => 'nullable|string',
+            'affiliate_code' => 'nullable|string|max:64',
+            'affiliate_click' => 'nullable|string|max:64',
         ];
     }
 

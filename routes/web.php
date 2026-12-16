@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\WalletController;
 use App\Http\Controllers\Admin\WithdrawalController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\ProfileController;
+use App\Http\Controllers\Backend\AffiliateController;
 use App\Http\Controllers\Backend\BrandController;
 use App\Http\Controllers\Backend\CategoryController;
 use App\Http\Controllers\Backend\ConditionController;
@@ -203,6 +204,21 @@ Route::prefix('admin')->name('admin.')->middleware('role:admin')->group(function
         Route::get('/export-csv', 'exportCsv')->name('export-csv');
         Route::get('/list', 'list')->name('list');
         Route::delete('/delete/{id}', 'delete')->name('delete');
+    });
+    Route::prefix('affiliates')->name('affiliates.')->controller(AffiliateController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/show/{id}', 'show')->whereNumber('id')->name('show');
+        Route::post('/{id}/status', 'updateStatus')->whereNumber('id')->name('status');
+        Route::post('/{id}/founding', 'toggleFounding')->whereNumber('id')->name('founding');
+        Route::post('/{id}/adjust', 'adjust')->whereNumber('id')->name('adjust');
+        Route::get('/commissions', 'commissions')->name('commissions');
+        Route::post('/commissions/{id}', 'updateCommission')->whereNumber('id')->name('commissions.update');
+        Route::get('/payouts', 'payouts')->name('payouts');
+        Route::post('/payouts/{id}', 'updatePayout')->whereNumber('id')->name('payouts.update');
+        Route::get('/rates', 'rates')->name('rates');
+        Route::post('/settings', 'updateSettings')->name('settings');
+        Route::post('/rates/{id}', 'updateProductRate')->whereNumber('id')->name('rates.update');
+        Route::get('/reports', 'reports')->name('reports');
     });
     Route::prefix('wallets')->name('wallets.')->controller(WalletController::class)->group(function () {
         Route::get('/', 'index')->name('index');
