@@ -28,7 +28,7 @@ class OtpServiceTest extends TestCase
 
         $returned = OtpService::generate($user->email);
 
-        Mail::assertNotSent(OtpVerificationMail::class);
+        Mail::assertSent(OtpVerificationMail::class);
 
         $user->refresh();
 

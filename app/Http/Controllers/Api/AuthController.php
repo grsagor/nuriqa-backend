@@ -33,8 +33,9 @@ class AuthController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:6|confirmed',
-            'phone_country_code' => 'required|string|regex:/^\+[1-9]\d{0,3}$/',
-            'phone_number' => 'required|string|regex:/^\d{5,20}$/',
+            // Phone is optional: registration OTP is delivered by email (SMS/Twilio code is kept for other flows).
+            'phone_country_code' => 'nullable|required_with:phone_number|string|regex:/^\+[1-9]\d{0,3}$/',
+            'phone_number' => 'nullable|required_with:phone_country_code|string|regex:/^\d{5,20}$/',
             // The client only says what kind of account it wants; it can never choose a role id (that would allow admin signups).
             'account_type' => 'nullable|in:individual,trader',
         ]);
@@ -48,21 +49,26 @@ class AuthController extends Controller
         }
 
         try {
-            $data = $request->only(['name', 'email', 'phone_country_code', 'phone_number']);
+            $data = $request->only(['name', 'email']);
             $data['password'] = Hash::make($request->password);
-            $data['phone'] = $this->formatPhoneNumber(
-                (string) $request->input('phone_country_code'),
-                (string) $request->input('phone_number')
-            );
 
-            if (User::where('phone', $data['phone'])->exists()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Validation failed',
-                    'errors' => [
-                        'phone_number' => ['The phone number has already been taken.'],
-                    ],
-                ], 422);
+            if ($request->filled('phone_country_code') && $request->filled('phone_number')) {
+                $data['phone_country_code'] = $request->input('phone_country_code');
+                $data['phone_number'] = $request->input('phone_number');
+                $data['phone'] = $this->formatPhoneNumber(
+                    (string) $request->input('phone_country_code'),
+                    (string) $request->input('phone_number')
+                );
+
+                if (User::where('phone', $data['phone'])->exists()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Validation failed',
+                        'errors' => [
+                            'phone_number' => ['The phone number has already been taken.'],
+                        ],
+                    ], 422);
+                }
             }
 
             $accountType = (string) $request->input('account_type', 'individual');
@@ -83,7 +89,7 @@ class AuthController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'User registered successfully. Please verify your phone with the OTP sent.',
+                'message' => 'User registered successfully. Please verify your email with the OTP sent.',
                 'data' => [
                     'user' => [
                         'id' => $user->id,
@@ -141,7 +147,7 @@ class AuthController extends Controller
             if ($user->email_verified_at) {
                 return response()->json([
                     'success' => true,
-                    'message' => 'Phone already verified',
+                    'message' => 'Email already verified',
                 ]);
             }
 
@@ -332,7 +338,7 @@ class AuthController extends Controller
 
                 return response()->json([
                     'success' => true,
-                    'message' => 'Phone already verified',
+                    'message' => 'Email already verified',
                     'data' => [
                         'user' => [
                             'id' => $user->id,

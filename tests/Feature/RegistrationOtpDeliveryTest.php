@@ -11,7 +11,7 @@ class RegistrationOtpDeliveryTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_signup_sends_no_otp_email_only_sms_channel(): void
+    public function test_signup_sends_otp_by_email_without_phone(): void
     {
         Mail::fake();
 
@@ -20,16 +20,14 @@ class RegistrationOtpDeliveryTest extends TestCase
             'email' => 'register-channel@example.com',
             'password' => 'secret12',
             'password_confirmation' => 'secret12',
-            'phone_country_code' => '+1',
-            'phone_number' => '5551234567',
         ])
             ->assertStatus(201)
             ->assertJson(['success' => true]);
 
-        Mail::assertNotSent(OtpVerificationMail::class);
+        Mail::assertSent(OtpVerificationMail::class, 1);
     }
 
-    public function test_resend_otp_does_not_send_email(): void
+    public function test_resend_otp_sends_email(): void
     {
         Mail::fake();
 
@@ -38,16 +36,14 @@ class RegistrationOtpDeliveryTest extends TestCase
             'email' => 'resend-otp@example.com',
             'password' => 'secret12',
             'password_confirmation' => 'secret12',
-            'phone_country_code' => '+1',
-            'phone_number' => '5559876543',
         ])->assertStatus(201);
 
-        Mail::assertNotSent(OtpVerificationMail::class);
+        Mail::assertSent(OtpVerificationMail::class, 1);
 
         $this->postJson('/api/v1/resend-otp', [
             'identifier' => 'resend-otp@example.com',
         ])->assertOk();
 
-        Mail::assertNotSent(OtpVerificationMail::class);
+        Mail::assertSent(OtpVerificationMail::class, 2);
     }
 }

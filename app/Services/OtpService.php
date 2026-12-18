@@ -65,15 +65,15 @@ class OtpService
     }
 
     /**
-     * Registration / verify-phone flows: SMS only.
+     * Registration / resend flows: email only (SMS via Twilio remains available through $delivery).
      *
      * @return array{send_email: bool, send_sms: bool}
      */
     public static function defaultRegistrationDelivery(): array
     {
         return [
-            'send_email' => false,
-            'send_sms' => true,
+            'send_email' => true,
+            'send_sms' => false,
         ];
     }
 
