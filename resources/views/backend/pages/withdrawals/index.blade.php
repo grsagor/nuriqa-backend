@@ -81,9 +81,9 @@ $(function () {
             { data: 'amount', name: 'amount' },
             { data: 'status', name: 'status' },
             { data: 'payment_method', name: 'payment_method' },
-            { data: 'requested', name: 'requested' },
-            { data: 'processed', name: 'processed' },
-            { data: 'processed_by', name: 'processed_by' },
+            { data: 'requested', name: 'requested', searchable: false },
+            { data: 'processed', name: 'processed', searchable: false },
+            { data: 'processed_by', name: 'processed_by', searchable: false, orderable: false },
             {
                 data: 'action',
                 name: 'action',

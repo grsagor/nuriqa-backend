@@ -56,13 +56,13 @@ class NewsletterSubscriberController extends Controller
 
         $data = NewsletterSubscriber::query()
             ->select('id', 'email', 'locale', 'created_at')
-            ->latest();
+            ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
         return DataTables::of($data)
-            ->addColumn('locale', function ($row) {
+            ->editColumn('locale', function ($row) {
                 return $row->locale ? strtoupper((string) $row->locale) : '—';
             })
-            ->addColumn('created_at', function ($row) {
+            ->editColumn('created_at', function ($row) {
                 return Carbon::parse($row->created_at)->format('d M Y H:i');
             })
             ->addColumn('action', function ($row) {

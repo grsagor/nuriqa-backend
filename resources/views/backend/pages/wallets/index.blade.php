@@ -51,8 +51,8 @@ $(function () {
             { data: 'available_balance', name: 'available_balance' },
             { data: 'pending_balance', name: 'pending_balance' },
             { data: 'total_balance', name: 'total_balance' },
-            { data: 'status', name: 'status' },
-            { data: 'created', name: 'created' },
+            { data: 'status', name: 'status', searchable: false, orderable: false },
+            { data: 'created', name: 'created', searchable: false },
             {
                 data: 'action',
                 name: 'action',

@@ -18,19 +18,19 @@ class ContactController extends Controller
     {
         if (request()->ajax()) {
             $data = Contact::select('id', 'first_name', 'last_name', 'email', 'phone', 'subject', 'is_read', 'created_at')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('name', function ($row) {
                     return $row->first_name.' '.$row->last_name;
                 })
-                ->addColumn('is_read', function ($row) {
+                ->editColumn('is_read', function ($row) {
                     $badgeClass = $row->is_read ? 'bg-success' : 'bg-warning';
                     $text = $row->is_read ? 'Read' : 'Unread';
 
                     return '<span class="badge '.$badgeClass.'">'.$text.'</span>';
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return Carbon::parse($row->created_at)->format('d M Y H:i');
                 })
                 ->addColumn('action', function ($row) {
@@ -39,6 +39,8 @@ class ContactController extends Controller
 
                     return $view.' '.$delete;
                 })
+                ->filterColumn('name', fn ($q, $keyword) => $q->where(fn ($w) => $w->where('first_name', 'like', "%{$keyword}%")->orWhere('last_name', 'like', "%{$keyword}%")))
+                ->orderColumn('name', fn ($q, $direction) => $q->orderBy('first_name', $direction)->orderBy('last_name', $direction))
                 ->rawColumns(['is_read', 'action'])
                 ->make(true);
         }

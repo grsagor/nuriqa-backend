@@ -69,7 +69,7 @@ class UserController extends Controller
     public function list()
     {
         if (request()->ajax()) {
-            $data = User::with(['role', 'language'])->select('id', 'name', 'email', 'phone', 'image', 'role_id', 'signup_date', 'created_at')->latest();
+            $data = User::with(['role', 'language'])->select('id', 'name', 'email', 'phone', 'image', 'role_id', 'signup_date', 'created_at')->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('image', function ($row) {
@@ -80,15 +80,15 @@ class UserController extends Controller
 
                     return '<div class="user-avatar d-flex align-items-center justify-content-center bg-light"><i class="fas fa-user text-muted"></i></div>';
                 })
-                ->addColumn('name', function ($row) {
+                ->editColumn('name', function ($row) {
                     // Names are typed in at signup and this column is rendered as HTML, so it must be escaped.
                     return '<div class="d-flex align-items-center">'.e($row->name).'</div>';
                 })
                 // email and phone are hidden on the User model (privacy), so serialising the row drops them: add them explicitly.
-                ->addColumn('email', function ($row) {
+                ->editColumn('email', function ($row) {
                     return e($row->email);
                 })
-                ->addColumn('phone', function ($row) {
+                ->editColumn('phone', function ($row) {
                     return $row->phone ? e($row->phone) : '<span class="text-muted">N/A</span>';
                 })
                 ->addColumn('role', function ($row) {
@@ -96,7 +96,7 @@ class UserController extends Controller
 
                     return '<span class="badge bg-primary">'.$roleName.'</span>';
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return $row->signup_date ? Carbon::parse($row->signup_date)->format('d M Y') : 'N/A';
                 })
                 ->addColumn('action', function ($row) {
@@ -105,6 +105,10 @@ class UserController extends Controller
 
                     return $edit.' '.$delete;
                 })
+                ->filterColumn('role', fn ($q, $keyword) => $q->whereHas('role', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('role', fn ($q, $direction) => $q->orderBy(\App\Models\Role::select('name')->whereColumn('roles.id', 'users.role_id'), $direction))
+                ->filterColumn('created_at', fn ($q, $keyword) => $q->where('signup_date', 'like', "%{$keyword}%"))
+                ->orderColumn('created_at', fn ($q, $direction) => $q->orderBy('signup_date', $direction))
                 ->rawColumns(['image', 'name', 'phone', 'role', 'action'])
 
                 ->make(true);

@@ -23,7 +23,7 @@ class SponsorRequestController extends Controller
         if (request()->ajax()) {
             $data = SponsorRequest::with(['user', 'product'])
                 ->select('id', 'user_id', 'product_id', 'first_name', 'last_name', 'email', 'phone', 'status', 'created_at')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('user', function ($row) {
@@ -35,7 +35,7 @@ class SponsorRequestController extends Controller
                 ->addColumn('name', function ($row) {
                     return $row->first_name.' '.$row->last_name;
                 })
-                ->addColumn('status', function ($row) {
+                ->editColumn('status', function ($row) {
                     $badgeClass = match ($row->status) {
                         'pending' => 'bg-warning',
                         'approved' => 'bg-success',
@@ -46,7 +46,7 @@ class SponsorRequestController extends Controller
 
                     return '<span class="badge '.$badgeClass.'">'.ucfirst($row->status).'</span>';
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return Carbon::parse($row->created_at)->format('d M Y');
                 })
                 ->addColumn('action', function ($row) {
@@ -54,6 +54,12 @@ class SponsorRequestController extends Controller
 
                     return $view;
                 })
+                ->filterColumn('user', fn ($q, $keyword) => $q->whereHas('user', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('user', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'sponsor_requests.user_id'), $direction))
+                ->filterColumn('product', fn ($q, $keyword) => $q->whereHas('product', fn ($r) => $r->where('title', 'like', "%{$keyword}%")))
+                ->orderColumn('product', fn ($q, $direction) => $q->orderBy(\App\Models\Product::select('title')->whereColumn('products.id', 'sponsor_requests.product_id'), $direction))
+                ->filterColumn('name', fn ($q, $keyword) => $q->where(fn ($w) => $w->where('first_name', 'like', "%{$keyword}%")->orWhere('last_name', 'like', "%{$keyword}%")))
+                ->orderColumn('name', fn ($q, $direction) => $q->orderBy('first_name', $direction)->orderBy('last_name', $direction))
                 ->rawColumns(['status', 'action'])
                 ->make(true);
         }

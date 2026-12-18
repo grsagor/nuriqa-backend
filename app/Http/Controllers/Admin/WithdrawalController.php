@@ -56,7 +56,7 @@ class WithdrawalController extends Controller
             }
 
             return DataTables::of($query)
-                ->addColumn('id', function ($row) {
+                ->editColumn('id', function ($row) {
                     return '#'.$row->id;
                 })
                 ->addColumn('user', function ($row) {
@@ -66,10 +66,10 @@ class WithdrawalController extends Controller
 
                     return 'N/A';
                 })
-                ->addColumn('amount', function ($row) {
+                ->editColumn('amount', function ($row) {
                     return '<span class="fw-bold">£'.number_format($row->amount, 2).'</span>';
                 })
-                ->addColumn('status', function ($row) {
+                ->editColumn('status', function ($row) {
                     $badges = [
                         'pending' => '<span class="badge bg-warning">Pending</span>',
                         'approved' => '<span class="badge bg-info">Approved</span>',
@@ -80,7 +80,7 @@ class WithdrawalController extends Controller
 
                     return $badges[$row->status] ?? '<span class="badge bg-secondary">'.$row->status.'</span>';
                 })
-                ->addColumn('payment_method', function ($row) {
+                ->editColumn('payment_method', function ($row) {
                     if ($row->paymentMethod) {
                         $type = ucfirst($row->paymentMethod->type);
                         $accountName = $row->paymentMethod->account_name ?? 'N/A';
@@ -133,6 +133,10 @@ class WithdrawalController extends Controller
 
                     return $actions;
                 })
+                ->filterColumn('user', fn ($q, $keyword) => $q->whereHas('user', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('user', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'withdrawals.user_id'), $direction))
+                ->orderColumn('requested', 'created_at $1')
+                ->orderColumn('processed', 'processed_at $1')
                 ->rawColumns(['id', 'user', 'amount', 'status', 'payment_method', 'action'])
                 ->make(true);
         }

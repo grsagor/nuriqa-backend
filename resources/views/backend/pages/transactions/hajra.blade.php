@@ -47,7 +47,7 @@ $(function () {
             { data: 'invoice_no', name: 'invoice_no' },
             { data: 'user', name: 'user' },
             { data: 'total', name: 'total' },
-            { data: 'items_count', name: 'items_count' },
+            { data: 'items_count', name: 'items_count', searchable: false, orderable: false },
             { data: 'payment_method', name: 'payment_method' },
             { data: 'status', name: 'status' },
             { data: 'created_at', name: 'created_at' },

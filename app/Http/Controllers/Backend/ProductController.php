@@ -186,7 +186,7 @@ class ProductController extends Controller
         if (request()->ajax()) {
             $query = Product::with(['owner', 'size', 'category'])
                 ->select('id', 'owner_id', 'title', 'type', 'price', 'thumbnail', 'location', 'is_featured', 'upload_date', 'created_at', 'is_free', 'active_listing', 'approval_status')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             if ($request->filled('type') && in_array($request->query('type'), ['merchandise', 'hajra', 'seller'], true)) {
                 $query->where('type', $request->query('type'));
@@ -198,7 +198,7 @@ class ProductController extends Controller
 
                     return '<img src="'.$imagePath.'" alt="'.$row->title.'" class="product-thumb" width="60" height="60">';
                 })
-                ->addColumn('title', function ($row) {
+                ->editColumn('title', function ($row) {
                     $title = '<div class="fw-bold">'.$row->title.'</div>';
                     if ($row->is_featured) {
                         $title .= '<span class="badge bg-warning text-dark">Featured</span>';
@@ -206,26 +206,26 @@ class ProductController extends Controller
 
                     return $title;
                 })
-                ->addColumn('type', function ($row) {
+                ->editColumn('type', function ($row) {
                     return $row->type ? '<span class="badge bg-secondary">'.e($row->type).'</span>' : '<span class="text-muted">—</span>';
                 })
                 ->addColumn('owner', function ($row) {
                     return $row->owner ? $row->owner->name : 'N/A';
                 })
-                ->addColumn('price', function ($row) {
+                ->editColumn('price', function ($row) {
                     if ($row->is_free) {
                         return '<span class="badge bg-success">Free</span>';
                     }
 
                     return $row->price ? '£'.number_format($row->price, 2) : 'N/A';
                 })
-                ->addColumn('location', function ($row) {
+                ->editColumn('location', function ($row) {
                     return $row->location ?: '<span class="text-muted">N/A</span>';
                 })
-                ->addColumn('upload_date', function ($row) {
+                ->editColumn('upload_date', function ($row) {
                     return $row->upload_date ? Carbon::parse($row->upload_date)->format('d M Y') : 'N/A';
                 })
-                ->addColumn('approval_status', function ($row) {
+                ->editColumn('approval_status', function ($row) {
                     if (! $row->isSellerListing()) {
                         return '<span class="text-muted">—</span>';
                     }
@@ -252,6 +252,8 @@ class ProductController extends Controller
 
                     return $edit.' '.$delete;
                 })
+                ->filterColumn('owner', fn ($q, $keyword) => $q->whereHas('owner', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('owner', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'products.owner_id'), $direction))
                 ->rawColumns(['thumbnail', 'title', 'type', 'price', 'location', 'approval_status', 'action'])
                 ->make(true);
         }

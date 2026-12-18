@@ -47,8 +47,8 @@ $(function () {
     const table = initDataTable(
         '#datatable',
         [
-            { data: 'trader', name: 'trader', searchable: false, orderable: false },
-            { data: 'business', name: 'business', searchable: false, orderable: false },
+            { data: 'trader', name: 'trader', orderable: false },
+            { data: 'business', name: 'business', orderable: false },
             { data: 'status', name: 'status', searchable: false },
             { data: 'submitted_at', name: 'submitted_at', searchable: false },
             { data: 'action', name: 'action', orderable: false, searchable: false, className: 'text-end' }

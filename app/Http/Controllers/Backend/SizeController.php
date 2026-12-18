@@ -45,11 +45,11 @@ class SizeController extends Controller
     public function list()
     {
         if (request()->ajax()) {
-            $data = Size::select('id', 'name', 'type')->latest();
+            $data = Size::select('id', 'name', 'type')->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
 
-                ->addColumn('type', function ($row) {
+                ->editColumn('type', function ($row) {
                     return '<span class="badge bg-'.($row->type == 'general' ? 'primary' : 'info').'">'.ucfirst($row->type).'</span>';
                 })
 

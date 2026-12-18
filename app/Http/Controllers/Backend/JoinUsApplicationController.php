@@ -18,15 +18,15 @@ class JoinUsApplicationController extends Controller
     {
         if (request()->ajax()) {
             $data = JoinUsApplication::select('id', 'type', 'full_name', 'email', 'phone', 'status', 'created_at')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
-                ->addColumn('type', function ($row) {
+                ->editColumn('type', function ($row) {
                     $badgeClass = $row->type === 'model' ? 'bg-primary' : 'bg-info';
 
                     return '<span class="badge '.$badgeClass.'">'.ucfirst($row->type).'</span>';
                 })
-                ->addColumn('status', function ($row) {
+                ->editColumn('status', function ($row) {
                     $badgeClass = match ($row->status) {
                         'pending' => 'bg-warning',
                         'reviewed' => 'bg-info',
@@ -37,7 +37,7 @@ class JoinUsApplicationController extends Controller
 
                     return '<span class="badge '.$badgeClass.'">'.ucfirst($row->status ?? 'pending').'</span>';
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return Carbon::parse($row->created_at)->format('d M Y');
                 })
                 ->addColumn('action', function ($row) {

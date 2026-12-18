@@ -46,15 +46,18 @@ class TraderVerificationController extends Controller
             // Drafts are works in progress, so they only show when asked for.
             ->when($status && $status !== 'all', fn ($q) => $q->where('status', $status))
             ->when(! $status || $status === 'all', fn ($q) => $q->where('status', '!=', TraderVerification::DRAFT))
-            ->orderByRaw("CASE status WHEN 'pending' THEN 0 ELSE 1 END")
-            ->orderByDesc('submitted_at');
+            ->when(! $request->filled('order'), fn ($q) => $q
+                ->orderByRaw("CASE status WHEN 'pending' THEN 0 ELSE 1 END")
+                ->orderByDesc('submitted_at'));
 
         return DataTables::of($data)
             ->addColumn('trader', fn ($row) => e($row->user?->name ?? '—').'<div class="small text-muted">'.e($row->user?->email).'</div>')
             ->addColumn('business', fn ($row) => e($row->legal_name ?? '—').'<div class="small text-muted">'.e(str_replace('_', ' ', (string) $row->business_type)).'</div>')
-            ->addColumn('status', fn ($row) => '<span class="badge bg-'.self::BADGES[$row->status].'">'.e(ucfirst($row->status)).'</span>')
-            ->addColumn('submitted_at', fn ($row) => $row->submitted_at ? Carbon::parse($row->submitted_at)->format('d M Y H:i') : '—')
+            ->editColumn('status', fn ($row) => '<span class="badge bg-'.self::BADGES[$row->status].'">'.e(ucfirst($row->status)).'</span>')
+            ->editColumn('submitted_at', fn ($row) => $row->submitted_at ? Carbon::parse($row->submitted_at)->format('d M Y H:i') : '—')
             ->addColumn('action', fn ($row) => '<button data-url="'.route('admin.trader-verifications.show', $row->id).'" data-modal-parent="#crudModal" class="btn btn-sm btn-info open_modal_btn"><i class="fas fa-eye"></i></button>')
+            ->filterColumn('trader', fn ($q, $keyword) => $q->whereHas('user', fn ($u) => $u->where('name', 'like', "%{$keyword}%")->orWhere('email', 'like', "%{$keyword}%")))
+            ->filterColumn('business', fn ($q, $keyword) => $q->where(fn ($w) => $w->where('legal_name', 'like', "%{$keyword}%")->orWhere('business_type', 'like', "%{$keyword}%")))
             ->rawColumns(['trader', 'business', 'status', 'action'])
             ->make(true);
     }

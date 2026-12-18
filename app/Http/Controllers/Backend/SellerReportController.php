@@ -21,7 +21,7 @@ class SellerReportController extends Controller
         if (request()->ajax()) {
             $data = SellerReport::query()
                 ->with(['reporter:id,name,email', 'reportedUser:id,name,email'])
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('reporter_name', function ($row) {
@@ -30,10 +30,10 @@ class SellerReportController extends Controller
                 ->addColumn('reported_name', function ($row) {
                     return e($row->reportedUser?->name ?? '—');
                 })
-                ->addColumn('reason', function ($row) {
+                ->editColumn('reason', function ($row) {
                     return e(Str::limit($row->reason, 80));
                 })
-                ->addColumn('status', function ($row) {
+                ->editColumn('status', function ($row) {
                     $map = [
                         'pending' => 'warning',
                         'reviewed' => 'info',
@@ -44,7 +44,7 @@ class SellerReportController extends Controller
 
                     return '<span class="badge bg-'.$cls.'">'.e(ucfirst($row->status)).'</span>';
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return Carbon::parse($row->created_at)->format('d M Y H:i');
                 })
                 ->addColumn('action', function ($row) {

@@ -54,7 +54,7 @@ $(function () {
         [
             { data: 'name', name: 'name' },
             { data: 'code', name: 'code' },
-            { data: 'is_active', name: 'is_active' },
+            { data: 'is_active', name: 'is_active', searchable: false },
             { data: 'created_at', name: 'created_at' },
             {
                 data: 'action',

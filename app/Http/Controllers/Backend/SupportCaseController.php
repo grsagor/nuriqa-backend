@@ -32,17 +32,17 @@ class SupportCaseController extends Controller
 
         $data = SupportCase::query()
             ->with(['user:id,name,email', 'owner:id,name,email'])
-            ->latest();
+            ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
         return DataTables::of($data)
-            ->addColumn('case_number', fn ($row) => e($row->case_number))
-            ->addColumn('type', fn ($row) => e(ucfirst($row->type)))
-            ->addColumn('subject', fn ($row) => e(\Illuminate\Support\Str::limit($row->subject, 60)))
+            ->editColumn('case_number', fn ($row) => e($row->case_number))
+            ->editColumn('type', fn ($row) => e(ucfirst($row->type)))
+            ->editColumn('subject', fn ($row) => e(\Illuminate\Support\Str::limit($row->subject, 60)))
             ->addColumn('customer', function ($row) {
                 return e($row->user?->name ?? '—').'<br><small class="text-muted">'.e($row->user?->email ?? '').'</small>';
             })
             ->addColumn('owner_name', fn ($row) => e($row->owner?->name ?? 'Unassigned'))
-            ->addColumn('status', function ($row) {
+            ->editColumn('status', function ($row) {
                 $map = [
                     SupportCase::STATUS_SUBMITTED => 'warning',
                     SupportCase::STATUS_ACKNOWLEDGED => 'info',
@@ -56,7 +56,7 @@ class SupportCaseController extends Controller
 
                 return '<span class="badge bg-'.$cls.'">'.e(str_replace('_', ' ', ucfirst($row->status))).'</span>';
             })
-            ->addColumn('created_at', fn ($row) => Carbon::parse($row->created_at)->format('d M Y H:i'))
+            ->editColumn('created_at', fn ($row) => Carbon::parse($row->created_at)->format('d M Y H:i'))
             ->addColumn('action', function ($row) {
                 return '<a href="'.route('admin.support-cases.show', $row->id).'" class="btn btn-sm btn-info" title="View"><i class="fas fa-eye"></i></a>';
             })

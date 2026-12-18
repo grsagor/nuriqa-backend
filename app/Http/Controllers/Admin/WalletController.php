@@ -22,7 +22,7 @@ class WalletController extends Controller
         if (request()->ajax()) {
             $data = Wallet::with('user')
                 ->selectRaw('wallets.*, (available_balance + pending_balance) as total_balance')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('user', function ($row) {
@@ -31,13 +31,13 @@ class WalletController extends Controller
                 ->addColumn('email', function ($row) {
                     return $row->user ? $row->user->email : 'N/A';
                 })
-                ->addColumn('available_balance', function ($row) {
+                ->editColumn('available_balance', function ($row) {
                     return '<span class="text-success fw-bold">£'.number_format($row->available_balance, 2).'</span>';
                 })
-                ->addColumn('pending_balance', function ($row) {
+                ->editColumn('pending_balance', function ($row) {
                     return '<span class="text-warning fw-bold">£'.number_format($row->pending_balance, 2).'</span>';
                 })
-                ->addColumn('total_balance', function ($row) {
+                ->editColumn('total_balance', function ($row) {
                     return '<span class="text-primary fw-bold">£'.number_format($row->total_balance, 2).'</span>';
                 })
                 ->addColumn('status', function ($row) {
@@ -57,6 +57,12 @@ class WalletController extends Controller
                     
                     return $view.' '.$edit.' '.$transactions;
                 })
+                ->filterColumn('user', fn ($q, $keyword) => $q->whereHas('user', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('user', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'wallets.user_id'), $direction))
+                ->filterColumn('email', fn ($q, $keyword) => $q->whereHas('user', fn ($r) => $r->where('email', 'like', "%{$keyword}%")))
+                ->orderColumn('email', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('email')->whereColumn('users.id', 'wallets.user_id'), $direction))
+                ->filterColumn('total_balance', fn ($q, $keyword) => $q->whereRaw('(available_balance + pending_balance) like ?', ["%{$keyword}%"]))
+                ->orderColumn('created', 'created_at $1')
                 ->rawColumns(['available_balance', 'pending_balance', 'total_balance', 'status', 'action'])
                 ->make(true);
         }

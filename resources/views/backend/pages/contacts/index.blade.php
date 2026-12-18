@@ -47,7 +47,7 @@ $(function () {
             { data: 'email', name: 'email' },
             { data: 'phone', name: 'phone' },
             { data: 'subject', name: 'subject' },
-            { data: 'is_read', name: 'is_read' },
+            { data: 'is_read', name: 'is_read', searchable: false },
             { data: 'created_at', name: 'created_at' },
             {
                 data: 'action',

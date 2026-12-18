@@ -26,19 +26,19 @@ class TransactionController extends Controller
             // All rows in `transactions` (line items may be missing on legacy data).
             $data = Transaction::with(['user', 'sellLines.product', 'latestPayment'])
                 ->select('id', 'user_id', 'invoice_no', 'status', 'total', 'payment_method', 'created_at')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('user', function ($row) {
                     return $row->user ? $row->user->name : 'N/A';
                 })
-                ->addColumn('invoice_no', function ($row) {
+                ->editColumn('invoice_no', function ($row) {
                     return '<div class="fw-bold">'.$row->invoice_no.'</div>';
                 })
-                ->addColumn('total', function ($row) {
+                ->editColumn('total', function ($row) {
                     return '£'.number_format($row->total, 2);
                 })
-                ->addColumn('status', function ($row) {
+                ->editColumn('status', function ($row) {
                     $badgeClass = match ($row->status) {
                         'pending' => 'bg-warning',
                         'processing' => 'bg-info',
@@ -49,13 +49,13 @@ class TransactionController extends Controller
 
                     return '<span class="badge '.$badgeClass.'">'.ucfirst($row->status).'</span>';
                 })
-                ->addColumn('payment_method', function ($row) {
+                ->editColumn('payment_method', function ($row) {
                     return $this->formatPaymentSummary($row);
                 })
                 ->addColumn('items_count', function ($row) {
                     return $row->sellLines ? $row->sellLines->count() : 0;
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return Carbon::parse($row->created_at)->format('d M Y H:i');
                 })
                 ->addColumn('action', function ($row) {
@@ -65,6 +65,8 @@ class TransactionController extends Controller
 
                     return $view.' '.$complete.' '.$delete;
                 })
+                ->filterColumn('user', fn ($q, $keyword) => $q->whereHas('user', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('user', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'transactions.user_id'), $direction))
                 ->rawColumns(['invoice_no', 'status', 'action'])
                 ->make(true);
         }
@@ -85,19 +87,19 @@ class TransactionController extends Controller
                     $query->where('type', 'hajra');
                 })
                 ->select('id', 'user_id', 'invoice_no', 'status', 'total', 'payment_method', 'created_at')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('user', function ($row) {
                     return $row->user ? $row->user->name : 'N/A';
                 })
-                ->addColumn('invoice_no', function ($row) {
+                ->editColumn('invoice_no', function ($row) {
                     return '<div class="fw-bold">'.$row->invoice_no.'</div>';
                 })
-                ->addColumn('total', function ($row) {
+                ->editColumn('total', function ($row) {
                     return '£'.number_format($row->total, 2);
                 })
-                ->addColumn('status', function ($row) {
+                ->editColumn('status', function ($row) {
                     $badgeClass = match ($row->status) {
                         'pending' => 'bg-warning',
                         'processing' => 'bg-info',
@@ -108,13 +110,13 @@ class TransactionController extends Controller
 
                     return '<span class="badge '.$badgeClass.'">'.ucfirst($row->status).'</span>';
                 })
-                ->addColumn('payment_method', function ($row) {
+                ->editColumn('payment_method', function ($row) {
                     return $this->formatPaymentSummary($row);
                 })
                 ->addColumn('items_count', function ($row) {
                     return $row->sellLines ? $row->sellLines->count() : 0;
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return Carbon::parse($row->created_at)->format('d M Y H:i');
                 })
                 ->addColumn('action', function ($row) {
@@ -124,6 +126,8 @@ class TransactionController extends Controller
 
                     return $view.' '.$complete.' '.$delete;
                 })
+                ->filterColumn('user', fn ($q, $keyword) => $q->whereHas('user', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('user', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'transactions.user_id'), $direction))
                 ->rawColumns(['invoice_no', 'status', 'action'])
                 ->make(true);
         }
@@ -144,19 +148,19 @@ class TransactionController extends Controller
                     $query->where('type', 'merchandise');
                 })
                 ->select('id', 'user_id', 'invoice_no', 'status', 'total', 'payment_method', 'created_at')
-                ->latest();
+                ->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
                 ->addColumn('user', function ($row) {
                     return $row->user ? $row->user->name : 'N/A';
                 })
-                ->addColumn('invoice_no', function ($row) {
+                ->editColumn('invoice_no', function ($row) {
                     return '<div class="fw-bold">'.$row->invoice_no.'</div>';
                 })
-                ->addColumn('total', function ($row) {
+                ->editColumn('total', function ($row) {
                     return '£'.number_format($row->total, 2);
                 })
-                ->addColumn('status', function ($row) {
+                ->editColumn('status', function ($row) {
                     $badgeClass = match ($row->status) {
                         'pending' => 'bg-warning',
                         'processing' => 'bg-info',
@@ -167,13 +171,13 @@ class TransactionController extends Controller
 
                     return '<span class="badge '.$badgeClass.'">'.ucfirst($row->status).'</span>';
                 })
-                ->addColumn('payment_method', function ($row) {
+                ->editColumn('payment_method', function ($row) {
                     return $this->formatPaymentSummary($row);
                 })
                 ->addColumn('items_count', function ($row) {
                     return $row->sellLines ? $row->sellLines->count() : 0;
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return Carbon::parse($row->created_at)->format('d M Y H:i');
                 })
                 ->addColumn('action', function ($row) {
@@ -183,6 +187,8 @@ class TransactionController extends Controller
 
                     return $view.' '.$complete.' '.$delete;
                 })
+                ->filterColumn('user', fn ($q, $keyword) => $q->whereHas('user', fn ($r) => $r->where('name', 'like', "%{$keyword}%")))
+                ->orderColumn('user', fn ($q, $direction) => $q->orderBy(\App\Models\User::select('name')->whereColumn('users.id', 'transactions.user_id'), $direction))
                 ->rawColumns(['invoice_no', 'status', 'action'])
                 ->make(true);
         }

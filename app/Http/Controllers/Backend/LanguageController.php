@@ -46,17 +46,17 @@ class LanguageController extends Controller
     public function list()
     {
         if (request()->ajax()) {
-            $data = Language::select('id', 'name', 'code', 'is_active', 'created_at')->latest();
+            $data = Language::select('id', 'name', 'code', 'is_active', 'created_at')->when(! request()->filled('order'), fn ($q) => $q->latest());
 
             return DataTables::of($data)
-                ->addColumn('is_active', function ($row) {
+                ->editColumn('is_active', function ($row) {
                     if ($row->is_active) {
                         return '<span class="badge bg-success">Active</span>';
                     } else {
                         return '<span class="badge bg-secondary">Inactive</span>';
                     }
                 })
-                ->addColumn('created_at', function ($row) {
+                ->editColumn('created_at', function ($row) {
                     return $row->created_at->format('d M Y');
                 })
                 ->addColumn('action', function ($row) {
